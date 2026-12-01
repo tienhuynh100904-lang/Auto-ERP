@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto-ERP · Đọc tin Zalo</title>
+<script>
+  try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+<style>
+  :root {
+    --bg: #f3f5f9; --panel: #ffffff; --text: #1b2330; --muted: #667389; --line: #e2e7ef; --soft: #f0f3f8;
+    --accent: #0068ff; --accent-soft: #e6f0ff; --accent-text: #ffffff;
+    --ok: #178a4c; --ok-soft: #e4f6ec; --warn: #b36b00; --warn-soft: #fff3dc; --err: #d03636; --err-soft: #fde9e9;
+    --prio: #d97706; --fresh: #fff8d9; --shadow: 0 1px 2px rgba(20,30,50,.06);
+  }
+  :root { color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #0f1319; --panel: #171d26; --text: #e6eaf1; --muted: #93a0b3; --line: #29313d; --soft: #202834;
+      --accent: #4a96ff; --accent-soft: #16294a; --accent-text: #0b1220;
+      --ok: #45c985; --ok-soft: #123324; --warn: #f0b252; --warn-soft: #382a10; --err: #ff7b7b; --err-soft: #3a1b1b;
+      --prio: #f5a524; --fresh: #3a3318; --shadow: none; color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { --bg: #0f1319; --panel: #171d26; --text: #e6eaf1; --muted: #93a0b3; --line: #29313d; --soft: #202834;
+      --accent: #4a96ff; --accent-soft: #16294a; --accent-text: #0b1220;
+      --ok: #45c985; --ok-soft: #123324; --warn: #f0b252; --warn-soft: #382a10; --err: #ff7b7b; --err-soft: #3a1b1b;
+      --prio: #f5a524; --fresh: #3a3318; --shadow: none; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* ---------- nút ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 16px;
+    border-radius: 9px; border: 1px solid var(--line); background: var(--panel); font-weight: 600; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--soft); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+  .btn.danger { color: var(--err); }
+  .btn.small { min-height: 32px; padding: 0 12px; font-size: 13.5px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); font-weight: 500; }
+  .btn.ghost:hover:not(:disabled) { background: var(--soft); color: var(--text); }
+
+  /* ---------- tiêu đề trang ---------- */
+  .top { display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .stale { background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid var(--warn); padding: 10px 20px; font-weight: 600; font-size: 14px; }
+  .lock { color: var(--muted); font-size: 14px; width: 32px; height: 32px; display: grid; place-items: center; cursor: help; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.bad { background: var(--err-soft); color: var(--err); }
+  .pill.review { background: var(--warn-soft); color: var(--warn); }
+  .mode-tag { font-size: 12px; color: var(--muted); }
+  .msg.request { border-left-color: var(--ok); }
+  .msg.review { border-left-color: var(--warn); }
+  .req { margin-top: 8px; padding: 10px 12px; background: var(--soft); border-radius: 9px; display: grid; gap: 8px; }
+  .docs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .doc { font: 600 13.5px Consolas, "Cascadia Mono", monospace; background: var(--panel); border: 1px solid var(--line); padding: 2px 9px; border-radius: 7px; }
+  .kv { display: grid; grid-template-columns: 112px 1fr; gap: 3px 10px; font-size: 14px; margin: 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .probs { margin: 8px 0 0; padding: 8px 12px 8px 28px; background: var(--warn-soft); color: var(--warn); border-radius: 9px; font-size: 13.5px; }
+  .probs li { margin: 2px 0; }
+  .orig { margin-top: 8px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .orig b { font-weight: 600; }
+  .warns { margin-top: 6px; font-size: 12.5px; color: var(--warn); }
+  .tabs { display: flex; gap: 6px; padding: 12px 16px 0; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 13px; font-size: 13px; font-weight: 600; color: var(--muted); min-height: 32px; }
+  .tab:hover { background: var(--soft); }
+  .tab[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .tab .n { margin-left: 5px; opacity: .8; font-weight: 500; }
+  .ex { font: 13px/1.55 Consolas, "Cascadia Mono", monospace; background: var(--soft); padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; margin: 4px 0 10px; }
+  .syn p { margin: 0 0 2px; font-size: 13px; color: var(--muted); }
+  .syn ul { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .syn textarea { width: 100%; min-height: 78px; resize: vertical; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); font: inherit; }
+  #t-out { margin-top: 8px; }
+  .pill.person { background: var(--accent-soft); color: var(--accent); }
+  .brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-right: auto; }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: -.2px; }
+  .brand span { color: var(--muted); font-size: 13px; }
+  .conn { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+
+  main { max-width: 1480px; margin: 0 auto; padding: 18px 20px 40px; display: grid; gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 370px; grid-template-areas: "bar bar" "feed side"; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); min-width: 0; }
+  .card-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; }
+  .card-h h2 { font-size: 15px; margin: 0; margin-right: auto; display: flex; align-items: baseline; gap: 8px; }
+  .count { font-weight: 500; font-size: 13px; color: var(--muted); }
+  .card-b { padding: 14px 16px 16px; }
+
+  /* ---------- các bước thao tác ---------- */
+  .bar { grid-area: bar; padding: 14px 16px; display: grid; gap: 14px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .step { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+  .step .num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 700; font-size: 14px; background: var(--soft); color: var(--muted); }
+  .step .sb { min-width: 0; flex: 1; }
+  .step .sb b { display: block; font-size: 14px; }
+  .step .sb small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+  .step .sa { display: flex; gap: 6px; flex: none; }
+  .step.current { border-color: var(--accent); background: var(--accent-soft); }
+  .step.current .num { background: var(--accent); color: var(--accent-text); }
+  .step.done .num { background: var(--ok-soft); color: var(--ok); }
+  .step.done .num::before { content: "✓"; }
+  .step.done .num span { display: none; }
+  .step.live .num { background: var(--ok); color: #fff; animation: pulse 1.6s infinite; }
+  .step.live .num span { display: none; }
+  .step.live .num::before { content: "●"; font-size: 12px; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(23,138,76,.5); } 70% { box-shadow: 0 0 0 9px rgba(23,138,76,0); } 100% { box-shadow: 0 0 0 0 rgba(23,138,76,0); } }
+
+  .barfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .barfoot .lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .seg { display: inline-flex; padding: 3px; background: var(--soft); border-radius: 10px; gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; font-weight: 600; font-size: 13.5px; color: var(--muted); }
+  .seg button[aria-checked=true] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+  .modenote { font-size: 13px; padding: 4px 10px; border-radius: 8px; flex: 1; min-width: 220px; }
+  .modenote.ok { background: var(--ok-soft); color: var(--ok); }
+  .modenote.warn { background: var(--warn-soft); color: var(--warn); }
+  .react-row { margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .rstate { font-size: 13.5px; font-weight: 700; }
+  .rstate.ok { color: var(--ok); } .rstate.warn { color: var(--warn); } .rstate.err { color: var(--err); }
+  .rerr { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; flex: 1; min-width: 180px; }
+  .rstate.err + .rerr { color: var(--err); }
+
+  /* ---------- tin nhắn ---------- */
+  .feedcard { grid-area: feed; }
+  .tools { display: flex; gap: 8px; padding: 12px 16px 0; flex-wrap: wrap; }
+  .tools input[type=search] { flex: 1; min-width: 160px; min-height: 38px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); }
+  .feed { display: grid; gap: 10px; padding: 14px 16px 16px; max-height: calc(100vh - 330px); min-height: 220px; overflow: auto; align-content: start; }
+  .msg { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 11px; padding: 11px 14px; background: var(--panel); }
+  .msg.prio { border-left-color: var(--prio); }
+  .msg.fresh { animation: fresh 5s ease-out; }
+  @keyframes fresh { 0%, 60% { background: var(--fresh); } 100% { background: var(--panel); } }
+  .msg-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .msg .grp { font-weight: 700; font-size: 15px; }
+  .pill { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+  .pill.prio { background: var(--warn-soft); color: var(--prio); }
+  .pill.unread { background: var(--err-soft); color: var(--err); }
+  .msg time { margin-left: auto; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .msg .snd { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .msg .txt { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; }
+  .msg .more { margin-top: 8px; font-size: 12.5px; color: var(--warn); background: var(--warn-soft); padding: 4px 9px; border-radius: 7px; display: inline-block; }
+  .empty { text-align: center; color: var(--muted); padding: 34px 16px; }
+  .empty .big { font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+
+  /* ---------- cột phải ---------- */
+  .side { grid-area: side; display: grid; gap: 16px; min-width: 0; }
+  .groups { list-style: none; margin: 0; padding: 14px 16px 6px; display: grid; gap: 8px; }
+  .groups li { padding: 10px 12px; border-radius: 11px; background: var(--soft); border: 1px solid transparent; }
+  .groups li.has-unread { background: var(--err-soft); }
+  .groups .row { display: flex; align-items: center; gap: 8px; }
+  .groups .nm { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+  .groups .sub { margin: 3px 0 0 17px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .groups li.missing .nm { color: var(--muted); }
+  .badge { background: var(--err); color: #fff; border-radius: 999px; padding: 0 8px; min-width: 22px; text-align: center; font-size: 12px; font-weight: 700; line-height: 20px; }
+  .ico { border: 1px solid transparent; background: transparent; border-radius: 8px; width: 32px; height: 32px; color: var(--muted); font-size: 15px; display: grid; place-items: center; padding: 0; }
+  .ico:hover { background: var(--panel); border-color: var(--line); color: var(--text); }
+  .ico.on { color: var(--prio); }
+  .ico.del:hover { color: var(--err); }
+  .groups li.editing input { flex: 1; min-width: 0; min-height: 34px; padding: 0 9px; border-radius: 8px; border: 2px solid var(--accent); background: var(--panel); }
+  .gform { padding: 4px 16px 16px; display: grid; gap: 8px; }
+  .gform .line { display: flex; gap: 8px; }
+  .gform input[type=text] { flex: 1; min-width: 0; min-height: 38px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); }
+  .gform label { font-size: 13px; color: var(--muted); display: flex; gap: 7px; align-items: center; }
+  .ghint { color: var(--muted); font-size: 12.5px; }
+  .gerr { color: var(--err); font-size: 13px; }
+  .gerr:empty { display: none; }
+
+  .logs { font: 12px/1.55 Consolas, "Cascadia Mono", monospace; max-height: 240px; overflow: auto; margin: 0; padding: 4px 16px 14px; list-style: none; }
+  .logs li { padding: 2px 0; border-bottom: 1px dashed var(--line); }
+  .logs li.warn { color: var(--warn); } .logs li.error { color: var(--err); }
+  .logs .t { color: var(--muted); margin-right: 6px; }
+  details > summary { cursor: pointer; padding: 14px 16px; font-weight: 700; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details > summary .dot { margin-left: 2px; }
+  pre.diag { font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto;
+    background: var(--soft); padding: 10px; border-radius: 9px; margin: 0 16px 8px; }
+  .diag-actions { padding: 0 16px 16px; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12.5px; }
+
+  /* ---------- thu gọn cho màn hình nhỏ ---------- */
+  @media (max-width: 1060px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "feed" "side"; }
+    .feed { max-height: none; }
+  }
+  @media (max-width: 760px) {
+    .top { padding: 10px 14px; flex-wrap: wrap; gap: 6px 12px; }
+    .brand span { display: none; }
+    main { padding: 12px 12px 32px; gap: 12px; }
+    .steps { grid-template-columns: 1fr; gap: 8px; }
+    .step { padding: 9px 10px; }
+    .modenote { min-width: 100%; }
+    .btn { min-height: 42px; }
+    .card-h { padding: 12px 14px 0; } .tools { padding: 10px 14px 0; } .feed { padding: 12px 14px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .msg.fresh, .step.live .num { animation: none; } }
+</style>
+</head>
+<body>
+<div class="stale" id="stale" role="alert" hidden>⚠ Tool đã được cập nhật nhưng đang chạy <u>bản cũ</u> nên một số chức năng sẽ lỗi (ví dụ thêm nhóm báo 404). Hãy tắt tool (Ctrl+C trong cửa sổ đen) rồi chạy lại <b>run.bat</b>.</div>
+<header class="top">
+  <div class="brand"><h1>Auto-ERP</h1><span>Đọc tin Zalo · chỉ đọc, không gửi gì</span></div>
+  <span class="conn" role="status" aria-live="polite"><span class="dot" id="d-ws"></span><span id="t-ws">Đang kết nối…</span></span>
+  <button class="btn ghost small" id="b-theme" title="Đổi giao diện: theo hệ thống → sáng → tối">🖥 Giao diện: theo máy</button>
+  <button class="btn ghost small" id="b-sound" aria-pressed="false" title="Phát tiếng bíp khi có yêu cầu mở chứng từ mới (nhóm ưu tiên: bíp đôi)">🔔 Âm báo: tắt</button>
+</header>
+
+<main>
+  <!-- 3 bước làm việc -->
+  <section class="card bar" aria-label="Điều khiển">
+    <ol class="steps">
+      <li class="step" id="st1">
+        <span class="num"><span>1</span></span>
+        <div class="sb"><b>Mở Zalo Web</b><small id="s1t">Chưa mở</small></div>
+        <div class="sa">
+          <button class="btn primary small" id="b-open">Mở Zalo Web</button>
+          <button class="btn ghost small" id="b-close" title="Đóng trình duyệt – phiên đăng nhập Zalo bị xóa">Đóng</button>
+        </div>
+      </li>
+      <li class="step" id="st2">
+        <span class="num"><span>2</span></span>
+        <div class="sb"><b>Đăng nhập Zalo</b><small id="s2t">Sau khi mở Zalo Web</small></div>
+      </li>
+      <li class="step" id="st3">
+        <span class="num"><span>3</span></span>
+        <div class="sb"><b>Đọc tin</b><small id="s3t">Chưa bật</small></div>
+        <div class="sa">
+          <button class="btn primary small" id="b-start">▶ Bắt đầu đọc</button>
+          <button class="btn small" id="b-stop">⏸ Dừng</button>
+        </div>
+      </li>
+    </ol>
+    <div class="barfoot">
+      <span class="lbl">Chế độ đọc</span>
+      <div class="seg" id="seg-read" role="radiogroup" aria-label="Chế độ đọc">
+        <button type="button" role="radio" data-mode="preview">Xem trước</button>
+        <button type="button" role="radio" data-mode="open">Mở hội thoại</button>
+      </div>
+      <span class="modenote" id="modenote"></span>
+      <button class="btn ghost small" id="b-diag" title="Lưu cấu trúc trang Zalo để chỉnh selector khi tool không đọc đúng">🔧 Chẩn đoán</button>
+    </div>
+    <div class="barfoot">
+      <span class="lbl">Thả 👍 khi đúng cú pháp</span>
+      <div class="seg" id="seg-react" role="radiogroup" aria-label="Thả like khi đúng cú pháp">
+        <button type="button" role="radio" data-react-mode="off">Tắt</button>
+        <button type="button" role="radio" data-react-mode="manual">Duyệt tay</button>
+        <button type="button" role="radio" data-react-mode="auto">Tự động</button>
+      </div>
+      <span class="modenote" id="reactnote"></span>
+    </div>
+  </section>
+
+  <!-- tin nhắn -->
+  <section class="card feedcard" aria-label="Tin nhắn chưa đọc">
+    <div class="card-h"><h2>Tin chưa đọc <span class="count" id="m-count"></span></h2></div>
+    <div class="tabs" id="tabs" role="group" aria-label="Lọc theo loại tin"></div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Tìm theo nhóm, người gửi, nội dung…" aria-label="Tìm tin nhắn">
+      <button class="btn small" id="b-clear">Xóa màn hình</button>
+    </div>
+    <div class="feed" id="feed" aria-live="polite"></div>
+  </section>
+
+  <aside class="side">
+    <section class="card" aria-label="Nhóm và cá nhân theo dõi">
+      <div class="card-h">
+        <h2>Nhóm &amp; cá nhân <span class="count" id="g-count"></span></h2>
+        <button class="btn small" id="b-gedit">Chỉnh sửa</button>
+      </div>
+      <ul class="groups" id="groups"></ul>
+      <form class="gform" id="g-form" autocomplete="off" hidden>
+        <div class="line">
+          <input type="text" id="g-new" list="g-visible" maxlength="120" placeholder="Tên nhóm hoặc người cần theo dõi…" aria-label="Tên nhóm hoặc cá nhân cần thêm">
+          <button class="btn primary" type="submit">Thêm</button>
+        </div>
+        <label><input type="checkbox" id="g-new-prio"> ★ Đánh dấu ưu tiên</label>
+        <datalist id="g-visible"></datalist>
+        <div class="ghint" id="g-hint"></div>
+        <div class="gerr" id="g-err" role="alert"></div>
+      </form>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>Cách nhận diện yêu cầu mở chứng từ</summary>
+        <div class="card-b syn" style="padding-top:0">
+          <p>Tool nhận diện cả tin <b>viết tự do</b>. Chỉ cần tin có đủ 3 thứ, ở bất kỳ vị trí nào:</p>
+          <ul>
+            <li><b>Số chứng từ</b> dạng <b>XX1234.5678</b> (ví dụ PO12611.0290, YCCT2611.0087)</li>
+            <li><b>Site</b>: TNS / TNZ / VTS</li>
+            <li>Chữ <b>“mở”</b> hoặc <b>“chốt”</b></li>
+          </ul>
+          <div class="ex">@Thuận mở chốt giùm c PO52611.0017 TNS lý do chỉnh ghi chú</div>
+          <p>Hoặc theo cú pháp chuẩn (nhiều chứng từ nối bằng &amp;, các phần ngăn cách bằng “ - ”):</p>
+          <div class="ex">PO12611.0222 &amp; AP2611.0556 - TNS - chỉnh số tiền và ghi chú - thuannm</div>
+          <ul>
+            <li>Thiếu site hoặc chữ mở/chốt, hoặc có vẻ là câu hỏi / tin trả lời → <b>❓ Cần xác nhận</b>.</li>
+            <li>Tin của người phòng ERP (mục <b>staff</b> trong config.yaml) bị bỏ qua.</li>
+          </ul>
+          <p>Thử một tin nhắn:</p>
+          <textarea id="t-in" placeholder="Dán tin nhắn vào đây để kiểm tra…" aria-label="Tin nhắn cần kiểm tra"></textarea>
+          <input type="text" id="t-snd" placeholder="Người gửi (tùy chọn, ví dụ Thuận)" aria-label="Người gửi" style="margin-top:6px;width:100%;min-height:34px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel)">
+          <div id="t-out" aria-live="polite"></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>Nhật ký <span class="count" id="l-count"></span><span class="dot err" id="l-dot" hidden title="Có cảnh báo"></span></summary>
+        <ul class="logs" id="logs"></ul>
+      </details>
+    </section>
+
+    <section class="card" id="diag-card" hidden>
+      <details open id="diag-details">
+        <summary>Kết quả chẩn đoán</summary>
+        <pre class="diag" id="diag"></pre>
+        <div class="diag-actions"><button class="btn small" id="b-copy">Sao chép</button><span id="copied"></span></div>
+      </details>
+    </section>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const gkey = (n) => String(n || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* trình duyệt chặn lưu -> bỏ qua */ } },
+};
+
+let messages = [], status = {};
+let cfgGroups = [], liveGroups = {}, visibleNames = [], editIdx = null, editMode = false;
+let soundOn = store.get('sound') === '1', unseen = 0, warnCount = 0;
+
+/* ================= Trạng thái & các bước ================= */
+function setStep(id, cls) { $(id).className = 'step ' + cls; }
+
+function renderStatus() {
+  const s = status, on = s.browser === 'on', login = s.login === 'yes', watching = !!s.watching;
+  setStep('st1', on ? 'done' : 'current');
+  $('s1t').textContent = s.browser === 'starting' ? 'Đang mở trình duyệt…' : on ? 'Cửa sổ Zalo Web đang mở' : 'Chưa mở';
+  setStep('st2', !on ? '' : login ? 'done' : 'current');
+  $('s2t').textContent = !on ? 'Sau khi mở Zalo Web' : login ? 'Đã đăng nhập' : 'Hãy tự quét QR trong cửa sổ Zalo. Tool không lưu thông tin đăng nhập.';
+  setStep('st3', watching ? 'live' : on && login ? 'current' : '');
+  $('s3t').textContent = watching ? `Đang theo dõi ${cfgGroups.length} hội thoại` : 'Chưa bật';
+
+  $('b-open').hidden = on; $('b-open').disabled = s.browser === 'starting';
+  $('b-open').textContent = s.browser === 'starting' ? 'Đang mở…' : 'Mở Zalo Web';
+  $('b-close').hidden = !on;
+  $('b-start').hidden = watching; $('b-start').disabled = !on;
+  $('b-stop').hidden = !watching;
+  $('b-diag').disabled = !on;
+
+  document.querySelectorAll('#seg-read button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === s.mode)));
+  document.querySelectorAll('#seg-react button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.reactMode === s.react_mode)));
+  const rm = s.react_mode || 'off', needOpen = rm !== 'off' && s.mode !== 'open';
+  $('reactnote').className = 'modenote ' + (needOpen || rm === 'auto' ? 'warn' : 'ok');
+  $('reactnote').textContent = needOpen
+    ? '⚠ Đang ở chế độ đọc “Xem trước” nên chưa thả được (không có mã từng tin). Chuyển sang “Mở hội thoại”.'
+    : rm === 'auto' ? '⚠ Tool tự thả 👍 vào mọi tin đúng cú pháp (tin chuyển thành đã đọc). Mỗi lần chạy lại tool sẽ về chế độ mặc định.'
+    : rm === 'manual' ? '✓ Bấm “👍 Thả like” trên từng tin đúng cú pháp, tool sẽ thả vào đúng tin đó.'
+    : 'Không thả reaction.';
+  const open = s.mode === 'open';
+  $('modenote').className = 'modenote ' + (open ? 'warn' : 'ok');
+  $('modenote').textContent = open
+    ? '⚠ Tool bấm vào nhóm để đọc đủ tin → tin thành ĐÃ ĐỌC, người gửi thấy “đã xem”.'
+    : '✓ Tool không bấm vào nhóm → tin vẫn CHƯA ĐỌC trên Zalo. Chỉ thấy tin cuối mỗi nhóm.';
+  if (!messages.length) renderFeed();
+}
+
+/* ================= Tin nhắn ================= */
+function fmtAt(at) {
+  const [t, d] = String(at || '').split(' ');
+  const n = new Date(), today = `${String(n.getDate()).padStart(2, '0')}/${String(n.getMonth() + 1).padStart(2, '0')}/${n.getFullYear()}`;
+  return d && d !== today ? `${t} · ${d.slice(0, 5)}` : (t || '');
+}
+
+const STATUS = (m) => { const s = (m.parsed && m.parsed.status) || 'other'; return s === 'invalid' ? 'review' : s; };
+
+// Khối kết quả nhận diện (dùng cho thẻ tin và ô "Thử một tin nhắn"). `by` = người gửi trên Zalo
+function parsedBlock(p, by) {
+  if (!p || p.status === 'other') return '';
+  const docs = (p.docs || []).map((d) => `<span class="doc">${esc(d)}</span>`).join('');
+  let h = '';
+  if (p.status === 'request') {
+    const sites = (p.sites && p.sites.length ? p.sites : [p.site]).filter(Boolean).join(', ');
+    const who = p.user ? `${esc(p.user)}` : (by ? `${esc(by)} <span class="mode-tag">(người gửi trên Zalo)</span>` : '—');
+    h += `<div class="req"><div class="docs">${docs}</div>
+      <dl class="kv"><dt>Site</dt><dd>${esc(sites)}</dd><dt>Nội dung</dt><dd>${p.content ? esc(p.content) : '<span class="mode-tag">(xem tin gốc)</span>'}</dd><dt>Người yêu cầu</dt><dd>${who}</dd></dl>
+      <div class="mode-tag">${p.mode === 'loose' ? 'Tự nhận diện từ tin viết tự do — nội dung tách tự động, có thể chưa chính xác.' : 'Đúng cú pháp chuẩn.'}</div></div>`;
+  } else {
+    if (docs) h += `<div class="docs" style="margin-top:8px">${docs}${p.site ? `<span class="doc">Site: ${esc(p.sites.join(', '))}</span>` : ''}</div>`;
+    h += `<ul class="probs">${(p.problems || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  }
+  if (p.warnings && p.warnings.length) h += `<div class="warns">⚠ ${p.warnings.map(esc).join(' · ')}</div>`;
+  return h;
+}
+
+function reactHtml(m) {
+  if (STATUS(m) !== 'request') return '';
+  const rx = m.reaction, mode = status.react_mode || 'off';
+  if (rx) {
+    const map = { queued: ['⏳ Đang chờ thả 👍…', 'warn'], working: ['⏳ Đang thả 👍…', 'warn'], done: ['👍 Đã thả like', 'ok'],
+      cancelled: ['Đã hủy thả 👍', ''], failed: ['⚠ Không thả được 👍', 'err'] };
+    const [t, c] = map[rx.state] || [rx.state, ''];
+    return `<div class="react-row"><span class="rstate ${c}">${t}</span>${rx.error ? `<span class="rerr">${esc(rx.error)}</span>` : ''}
+      ${rx.state === 'failed' || rx.state === 'cancelled' ? `<button class="btn small" data-react="${m.id}">Thử lại</button>` : ''}</div>`;
+  }
+  if (mode === 'off') return '';
+  if (!m.msg_id) return '<div class="react-row"><span class="rerr">Chưa thả 👍 được: tin này đọc ở chế độ Xem trước, cần chế độ “Mở hội thoại”.</span></div>';
+  if (mode === 'auto') return '<div class="react-row"><span class="rstate warn">⏳ Sẽ tự thả 👍…</span></div>';
+  return `<div class="react-row"><button class="btn small primary" data-react="${m.id}">👍 Thả like</button></div>`;
+}
+
+function msgHtml(m, fresh) {
+  const st = STATUS(m), p = m.parsed || {};
+  const zt = /^\d{1,2}:\d{2}$/.test(m.time || '') ? ` · tin lúc ${esc(m.time)}` : '';
+  const verdict = st === 'request' ? `<span class="pill ok">✔ Yêu cầu mở ${p.docs.length} chứng từ</span>`
+    : st === 'review' ? '<span class="pill review">❓ Cần xác nhận</span>' : '';
+  const body = st === 'request'
+    ? `${parsedBlock(p, m.sender || m.group)}<div class="orig"><b>Tin gốc:</b> ${esc(m.text)}</div>${reactHtml(m)}`
+    : `<div class="txt">${esc(m.text)}</div>${parsedBlock(p, m.sender)}${st === 'other' && p.note ? `<div class="mode-tag" style="margin-top:6px">ℹ ${esc(p.note)}</div>` : ''}`;
+  return `<article class="msg ${st}${m.priority ? ' prio' : ''}${fresh ? ' fresh' : ''}">
+    <div class="msg-h">
+      <span class="grp">${esc(m.group)}</span>
+      ${m.kind === 'person' ? '<span class="pill person">👤 Cá nhân</span>' : ''}
+      ${m.priority ? '<span class="pill prio">★ Ưu tiên</span>' : ''}
+      ${verdict}
+      ${m.unread ? `<span class="pill unread">${m.unread} chưa đọc</span>` : ''}
+      <time>${esc(fmtAt(m.at))}${zt}</time>
+    </div>
+    ${m.sender ? `<div class="snd">${esc(m.sender)}</div>` : ''}
+    ${body}
+    ${m.missed ? `<div class="more">+${m.missed} tin chưa đọc khác trước tin này — chế độ Xem trước không đọc được, trong đó có thể có yêu cầu mở chứng từ. Dùng chế độ Mở hội thoại để không bị sót.</div>` : ''}
+  </article>`;
+}
+
+function emptyHtml() {
+  const s = status;
+  if (s.browser !== 'on') return ['Bắt đầu bằng bước 1', 'Bấm <b>Mở Zalo Web</b> ở phía trên.'];
+  if (s.login !== 'yes') return ['Bước 2: đăng nhập Zalo', 'Quét mã QR trong cửa sổ Zalo vừa mở. Tool sẽ tự nhận ra khi bạn đăng nhập xong.'];
+  if (!s.watching) return ['Bước 3: bật đọc tin', 'Bấm <b>▶ Bắt đầu đọc</b> để theo dõi các nhóm và cá nhân bên phải.'];
+  return ['Đang theo dõi — chưa có tin chưa đọc', `Tin mới của ${cfgGroups.length} hội thoại sẽ hiện ở đây ngay khi đến.`];
+}
+
+let tab = 'all';
+const TABS = [['all', 'Tất cả'], ['request', '✔ Yêu cầu'], ['review', '❓ Cần xác nhận'], ['other', 'Tin khác']];
+
+function renderTabs() {
+  const n = { all: messages.length, request: 0, review: 0, other: 0 };
+  messages.forEach((m) => n[STATUS(m)]++);
+  $('tabs').innerHTML = TABS.map(([k, label]) =>
+    `<button type="button" class="tab" data-tab="${k}" aria-pressed="${tab === k}">${label}<span class="n">${n[k]}</span></button>`).join('');
+}
+$('tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; renderFeed(); } };
+
+function renderFeed(freshId) {
+  renderTabs();
+  const q = $('q').value.trim().toLowerCase();
+  const list = messages.filter((m) => (tab === 'all' || STATUS(m) === tab) && (!q || `${m.group} ${m.sender} ${m.text}`.toLowerCase().includes(q))).slice().reverse();
+  $('m-count').textContent = messages.length ? `(${list.length === messages.length ? '' : list.length + '/'}${messages.length})` : '';
+  if (list.length) { $('feed').innerHTML = list.map((m) => msgHtml(m, m.id === freshId)).join(''); return; }
+  const [h, p] = messages.length && (q || tab !== 'all') ? ['Không có tin nào khớp', 'Đổi bộ lọc hoặc xóa ô tìm kiếm để xem thêm.'] : emptyHtml();
+  $('feed').innerHTML = `<div class="empty"><div class="big">${h}</div><div>${p}</div></div>`;
+}
+
+/* ================= Nhóm theo dõi ================= */
+function setGroupsCfg(ev) { cfgGroups = (ev && ev.items) || []; editIdx = null; renderGroups(); renderVisible(); renderStatus(); }
+function setLive(ev) {
+  liveGroups = {}; ((ev && ev.items) || []).forEach((i) => (liveGroups[gkey(i.name)] = i));
+  renderGroups();
+}
+function setVisible(ev) { visibleNames = (ev && ev.items) || []; renderVisible(); }
+
+function renderVisible() {
+  const tracked = new Set(cfgGroups.map((g) => gkey(g.name)));
+  $('g-visible').innerHTML = visibleNames.filter((n) => !tracked.has(gkey(n))).map((n) => `<option value="${esc(n)}"></option>`).join('');
+  $('g-hint').textContent = visibleNames.length
+    ? `Zalo đang hiện ${visibleNames.length} hội thoại. Bấm vào ô nhập để chọn nhanh, tránh gõ sai tên.`
+    : 'Mở Zalo Web và đăng nhập để chọn nhanh từ danh sách hội thoại. Tên phải trùng đúng tên hiển thị trên Zalo (nhóm hoặc người).';
+}
+
+function renderGroups() {
+  const showForm = editMode || cfgGroups.length === 0;
+  $('g-form').hidden = !showForm;
+  $('b-gedit').textContent = editMode ? 'Xong' : 'Chỉnh sửa';
+  $('b-gedit').classList.toggle('primary', editMode);
+  if (editIdx !== null) return; // đang sửa tên -> không vẽ lại kẻo mất chữ đang gõ
+  const live = Object.keys(liveGroups).length > 0;
+  const seen = cfgGroups.filter((g) => liveGroups[gkey(g.name)] && liveGroups[gkey(g.name)].found).length;
+  $('g-count').textContent = cfgGroups.length ? (live ? `(${seen}/${cfgGroups.length} đang thấy)` : `(${cfgGroups.length})`) : '';
+  $('groups').innerHTML = cfgGroups.length ? cfgGroups.map((g, i) => {
+    const l = liveGroups[gkey(g.name)];
+    const found = !!(l && l.found), unread = l && l.unread;
+    const sub = !live ? 'Chưa kiểm tra'
+      : found ? `${esc(l.time)} · ${esc(l.preview)}`
+      : 'Không thấy trên Zalo — kiểm tra lại tên';
+    const dot = !live ? '' : found ? 'ok' : 'warn';
+    return `<li class="${unread ? 'has-unread' : ''}${live && !found ? ' missing' : ''}">
+      <div class="row">
+        <span class="dot ${dot}"></span>
+        <span class="nm">${l && l.kind === 'person' ? '👤 ' : ''}${g.priority ? '<span style="color:var(--prio)">★</span> ' : ''}${esc(g.name)}</span>
+        ${unread ? `<span class="badge">${unread}</span>` : ''}
+        ${editMode ? `
+          <button type="button" class="ico ${g.priority ? 'on' : ''}" data-act="prio" data-i="${i}" title="${g.priority ? 'Bỏ ưu tiên' : 'Đánh dấu ưu tiên'}" aria-label="Ưu tiên">${g.priority ? '★' : '☆'}</button>
+          ${g.builtin
+            ? '<span class="lock" title="Mục mặc định — luôn có sau mỗi lần chạy, không xóa / đổi tên được" aria-label="Mục mặc định">🔒</span>'
+            : `<button type="button" class="ico" data-act="edit" data-i="${i}" title="Sửa tên" aria-label="Sửa tên">✎</button>
+          <button type="button" class="ico del" data-act="del" data-i="${i}" title="Xóa khỏi danh sách theo dõi" aria-label="Xóa">✕</button>`}` : ''}
+      </div>
+      <div class="sub">${sub}</div></li>`;
+  }).join('') : '<li><div class="sub" style="margin:0">Chưa có mục nào — hãy thêm nhóm hoặc cá nhân ở ô bên dưới.</div></li>';
+}
+
+function startEdit(i) {
+  editIdx = i;
+  const li = $('groups').children[i];
+  li.className = 'editing';
+  li.innerHTML = `<div class="row"><input type="text" maxlength="120" value="${esc(cfgGroups[i].name)}" aria-label="Tên nhóm">
+    <button type="button" class="ico" data-act="ok" title="Lưu (Enter)" aria-label="Lưu">✔</button>
+    <button type="button" class="ico" data-act="cancel" title="Hủy (Esc)" aria-label="Hủy">✖</button></div>`;
+  const inp = li.querySelector('input'); inp.focus(); inp.select();
+  inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finishEdit(true); } else if (e.key === 'Escape') finishEdit(false); };
+}
+function finishEdit(save) {
+  const i = editIdx; if (i === null) return;
+  const v = $('groups').children[i].querySelector('input').value;
+  editIdx = null;
+  if (save && v.trim() && v.trim() !== cfgGroups[i].name) saveGroups(cfgGroups.map((g, j) => (j === i ? { ...g, name: v } : g)));
+  renderGroups();
+}
+
+async function saveGroups(next) {
+  $('g-err').textContent = '';
+  try {
+    const r = await fetch('/api/groups', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ groups: next }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      $('g-err').textContent = r.status === 404
+        ? 'Lỗi 404: tool đang chạy bản cũ chưa có chức năng này. Hãy tắt tool (Ctrl+C) rồi chạy lại run.bat.'
+        : (j.error || `Lỗi ${r.status}`);
+      return false;
+    }
+    setGroupsCfg({ items: j.groups });
+    return true;
+  } catch (e) { $('g-err').textContent = `Không lưu được: ${e}`; return false; }
+}
+
+$('b-gedit').onclick = () => { if (editIdx !== null) finishEdit(false); editMode = !editMode; $('g-err').textContent = ''; renderGroups(); };
+$('groups').onclick = (e) => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const act = btn.dataset.act, i = +btn.dataset.i;
+  if (act === 'prio') saveGroups(cfgGroups.map((g, j) => (j === i ? { ...g, priority: !g.priority } : g)));
+  else if (act === 'edit') startEdit(i);
+  else if (act === 'ok') finishEdit(true);
+  else if (act === 'cancel') finishEdit(false);
+  else if (act === 'del' && confirm(`Bỏ “${cfgGroups[i].name}” khỏi danh sách theo dõi?`)) saveGroups(cfgGroups.filter((_, j) => j !== i));
+};
+$('g-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('g-new').value.trim(); if (!name) return;
+  if (await saveGroups([...cfgGroups, { name, priority: $('g-new-prio').checked }])) { $('g-new').value = ''; $('g-new-prio').checked = false; }
+};
+
+/* ================= Nhật ký, chẩn đoán ================= */
+function addLog(l, quiet) {
+  const li = document.createElement('li');
+  li.className = l.level || '';
+  const t = String(l.at || '').split(' ')[0];
+  li.innerHTML = `<span class="t">${esc(t)}</span>${esc(l.text)}`;
+  $('logs').prepend(li);
+  while ($('logs').children.length > 300) $('logs').lastChild.remove();
+  if (l.level === 'warn' || l.level === 'error') { warnCount++; $('l-dot').hidden = false; }
+  $('l-count').textContent = `(${$('logs').children.length})`;
+}
+function showDiag(ev, scroll) {
+  if (!ev) return;
+  $('diag-card').hidden = false;
+  $('diag').textContent = JSON.stringify(ev.result, null, 2);
+  if (scroll) $('diag-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('b-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('diag').textContent); $('copied').textContent = 'Đã sao chép'; }
+  catch (e) { $('copied').textContent = 'Không sao chép được — hãy bôi đen và Ctrl+C'; }
+  setTimeout(() => ($('copied').textContent = ''), 3000);
+};
+$('logs').closest('details').addEventListener('toggle', (e) => { if (e.target.open) $('l-dot').hidden = true; });
+
+/* ================= Âm báo + số tin trên tiêu đề tab ================= */
+function renderSound() {
+  $('b-sound').textContent = soundOn ? '🔔 Âm báo: bật' : '🔔 Âm báo: tắt';
+  $('b-sound').setAttribute('aria-pressed', String(soundOn));
+}
+let actx = null;
+function beep(times) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < times; i++) {
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + i * 0.22;
+      o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.18);
+    }
+  } catch (e) { /* trình duyệt chặn âm thanh -> bỏ qua */ }
+}
+const THEMES = { auto: '🖥 Giao diện: theo máy', light: '☀ Giao diện: sáng', dark: '🌙 Giao diện: tối' };
+let theme = store.get('theme'); if (!THEMES[theme]) theme = 'auto';
+function applyTheme() {
+  if (theme === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', theme);
+  $('b-theme').textContent = THEMES[theme];
+}
+$('b-theme').onclick = () => { theme = theme === 'auto' ? 'light' : theme === 'light' ? 'dark' : 'auto'; store.set('theme', theme); applyTheme(); };
+applyTheme();
+$('b-sound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn ? '1' : '0'); renderSound(); if (soundOn) beep(1); };
+function renderTitle() { document.title = (unseen ? `(${unseen}) ` : '') + 'Auto-ERP · Đọc tin Zalo'; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; renderTitle(); } });
+
+/* ================= Kết nối realtime ================= */
+function handle(ev) {
+  switch (ev.type) {
+    case 'snapshot':
+      status = ev.status || {};
+      messages = ev.messages || [];
+      setGroupsCfg(ev.groups_cfg); setVisible(ev.visible); setLive(ev.groups);
+      renderStatus(); renderFeed();
+      $('logs').innerHTML = ''; warnCount = 0; (ev.logs || []).forEach((l) => addLog(l)); $('l-dot').hidden = true;
+      showDiag(ev.diagnose, false); break;
+    case 'status': status = ev; renderStatus(); renderFeed(); break;
+    case 'reaction': {
+      const m = messages.find((x) => x.id === ev.id);
+      if (m) { m.reaction = { state: ev.state, error: ev.error, how: ev.how, at: ev.at }; renderFeed(); }
+      break;
+    }
+    case 'groups': setLive(ev); break;
+    case 'groups_cfg': setGroupsCfg(ev); break;
+    case 'visible': setVisible(ev); break;
+    case 'message':
+      messages.push(ev); if (messages.length > 1000) messages.shift(); renderFeed(ev.id);
+      if (STATUS(ev) !== 'other') {                 // chỉ báo khi là yêu cầu mở chứng từ (rõ ràng hoặc cần xác nhận)
+        if (soundOn) beep(ev.priority ? 2 : 1);
+        if (document.hidden) { unseen++; renderTitle(); }
+      }
+      break;
+    case 'cleared': messages = []; renderFeed(); break;
+    case 'log': addLog(ev); break;
+    case 'diagnose': showDiag(ev, true); break;
+  }
+}
+
+function setConn(cls, text) { $('d-ws').className = 'dot ' + cls; $('t-ws').textContent = text; }
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => setConn('ok', 'Đã kết nối tool');
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => { setConn('err', 'Mất kết nối tool — đang thử lại…'); setTimeout(connect, 2000); };
+}
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) addLog({ level: 'error', at: new Date().toLocaleTimeString(), text: `Lỗi ${r.status} khi gọi ${path}` });
+  } catch (e) { addLog({ level: 'error', at: new Date().toLocaleTimeString(), text: `Không gọi được ${path}: ${e}` }); }
+}
+
+$('b-open').onclick = () => post('/api/browser/open');
+$('b-close').onclick = () => { if (confirm('Đóng trình duyệt Zalo? Phiên đăng nhập sẽ bị xóa, lần sau phải quét QR lại.')) post('/api/browser/close'); };
+$('b-start').onclick = () => post('/api/watch/start');
+$('b-stop').onclick = () => post('/api/watch/stop');
+$('b-diag').onclick = () => post('/api/diagnose');
+$('b-clear').onclick = () => post('/api/messages/clear');
+document.querySelectorAll('#seg-read button').forEach((b) => (b.onclick = () => {
+  const mode = b.dataset.mode; if (mode === status.mode) return;
+  if (mode === 'open' && !confirm('Chế độ “Mở hội thoại” sẽ bấm vào nhóm trên Zalo → tin chuyển thành ĐÃ ĐỌC và người gửi thấy “đã xem”.\n\nVẫn bật chế độ này?')) return;
+  post('/api/settings', { mode });
+}));
+document.querySelectorAll('#seg-react button').forEach((b) => (b.onclick = () => {
+  const mode = b.dataset.reactMode; if (mode === status.react_mode) return;
+  if (mode === 'auto' && !confirm('Tool sẽ TỰ ĐỘNG thả 👍 vào mọi tin đúng cú pháp trong các nhóm đang theo dõi.\n\n• Tin chuyển thành ĐÃ ĐỌC trên Zalo.\n• Zalo có thể coi hành vi tự động là bất thường — nên thử “Duyệt tay” trước, và dùng tài khoản Zalo riêng cho tool.\n\nBật tự động?')) return;
+  post('/api/settings', { react_mode: mode });
+}));
+
+$('feed').onclick = async (e) => {
+  const b = e.target.closest('[data-react]'); if (!b) return;
+  const id = b.dataset.react; b.disabled = true;
+  const fail = (error) => { const m = messages.find((x) => x.id === id); if (m) { m.reaction = { state: 'failed', error }; renderFeed(); } };
+  try {
+    const r = await fetch('/api/react', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) fail(j.error || (r.status === 404 ? 'Tool đang chạy bản cũ — hãy tắt (Ctrl+C) rồi chạy lại run.bat' : `Lỗi ${r.status}`));
+  } catch (err) { fail(`Không gọi được tool: ${err}`); }
+};
+
+$('q').oninput = () => renderFeed();
+
+let tTimer;
+async function runTest() {
+  const text = $('t-in').value;
+  if (!text.trim()) { $('t-out').innerHTML = ''; return; }
+  try {
+    const r = await fetch('/api/parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, sender: $('t-snd').value }) });
+    if (!r.ok) throw new Error(r.status === 404 ? 'Tool đang chạy bản cũ — hãy tắt (Ctrl+C) rồi chạy lại run.bat' : `Lỗi ${r.status}`);
+    const p = await r.json();
+    const by = $('t-snd').value.trim();
+    $('t-out').innerHTML = p.status === 'request' ? `<span class="pill ok">✔ Yêu cầu mở ${p.docs.length} chứng từ</span>${parsedBlock(p, by)}`
+      : p.status === 'review' || p.status === 'invalid' ? `<span class="pill review">❓ Cần xác nhận</span>${parsedBlock(p, by)}`
+      : `<div class="ghint">Không phải yêu cầu mở chứng từ. ${p.note ? esc(p.note) : '(cần có số chứng từ dạng XX1234.5678)'}</div>`;
+  } catch (e) { $('t-out').textContent = String(e.message || e); }
+}
+$('t-in').oninput = () => { clearTimeout(tTimer); tTimer = setTimeout(runTest, 250); };
+$('t-snd').oninput = $('t-in').oninput;
+
+if (window.STALE) $('stale').hidden = false;
+renderSound(); renderTitle(); renderStatus(); renderGroups(); renderFeed();
+connect();
+</script>
+</body>
+</html>

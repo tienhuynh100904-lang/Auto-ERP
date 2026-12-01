@@ -1,0 +1,130 @@
+# ===================== Auto-ERP - Cấu hình đọc tin Zalo =====================
+
+# Nhận diện yêu cầu mở chứng từ. Hai cách viết đều được nhận:
+#   1) Cú pháp chuẩn:  Chứng từ & Chứng từ & ... - Site - Nội dung - User
+#        PO12611.0222 & AP2611.0556 - TNS - chỉnh số tiền và ghi chú - thuannm
+#   2) Viết tự do: chỉ cần tin có đủ  số chứng từ + site + chữ "mở"/"chốt"  ở bất kỳ vị trí nào
+#        @Thuận mở chốt giùm c PO52611.0017 TNS lý do chỉnh ghi chú
+request:
+  # Lưu ý YAML: dùng nháy ĐƠN '...' cho biểu thức có dấu \ (nháy kép sẽ làm file lỗi)
+  doc_pattern: '[A-Za-z]{2,6}\d{3,}(?:\.\d+)*'          # số chứng từ trong cú pháp chuẩn (dùng nhóm không bắt (?:...))
+  loose_doc_pattern: '[A-Za-z]{2,6}\d{3,}(?:\.\d+)+'    # số chứng từ trong tin viết tự do: BẮT BUỘC có ".số" (tránh nhầm mã vật tư NA4909)
+  site_pattern: '[A-Za-z0-9_]{2,12}'
+  sites: ["TNS", "TNZ", "VTS"]   # các site hợp lệ (thêm site mới ở đây)
+  users: []                      # (cú pháp chuẩn) điền để chỉ nhận các user này. Để trống = nhận mọi user
+  staff: ["Thuậ"]               # tên người PHÒNG ERP: tin của họ là tin trả lời, không bị coi là yêu cầu
+
+# Thả reaction vào đúng tin yêu cầu khi tin đúng cú pháp. CHỈ chạy được ở chế độ đọc "open"
+# (cần mã từng tin nhắn). Thả reaction sẽ bấm vào nhóm nên tin chuyển thành ĐÃ ĐỌC.
+react:
+  mode: manual               # off = tắt | manual = bấm nút "Thả like" trên từng tin | auto = tự thả
+                             # (đổi trên giao diện không được lưu: mỗi lần chạy lại tool luôn quay về giá trị này)
+  emoji_code: "/-strong"     # mã icon Zalo: /-strong = like, /-heart = tim, :> = haha, :o = wow, :-(( = buồn, :-h = giận
+  min_interval_seconds: 4    # giãn cách tối thiểu giữa 2 lần thả
+  max_per_hour: 60           # tối đa số lần thả mỗi giờ (chống thả quá nhiều làm Zalo nghi ngờ)
+
+server:
+  host: 127.0.0.1        # chỉ mở trên máy này, không cho máy khác truy cập
+  port: 8765
+  open_ui_on_start: true # tự mở giao diện web khi chạy
+
+browser:
+  # msedge (có sẵn trên Windows) | chrome | chromium
+  headless: false     # true = chạy trình duyệt ẩn (Zalo hay chặn chế độ ẩn nên nên để false)
+  channel: msedge
+  zalo_url: https://chat.zalo.me/
+  # Trình duyệt chạy với hồ sơ TẠM: đóng là mất phiên đăng nhập.
+  # Tool KHÔNG đọc, KHÔNG lưu cookie / token / mật khẩu Zalo.
+
+# Danh sách MẶC ĐỊNH: luôn có sau mỗi lần chạy, không xóa / đổi tên được trên giao diện
+# (chỉ bật/tắt ★ ưu tiên được). Muốn đổi các nhóm này thì sửa ngay tại đây rồi chạy lại tool.
+# Có thể thêm nhóm hoặc CÁ NHÂN khác ngay trên web: lưu vào groups.json, xóa/sửa tự do.
+# So khớp tên: không phân biệt hoa/thường, bỏ qua khoảng trắng (dấu gạch ngang vẫn phải đúng).
+groups:
+  - name: "ERP-AP-Lập DNTT"
+  - name: "ERP-PO-INV"
+  - name: "ERP SaleTNS"
+    priority: true
+  - name: "KDXK vận hành ERP /PM quản lý TNS"
+  - name: "ERP-QLSX"
+  - name: "KS-ERP-MH-MỞ CHỐT PHIẾU PHÒNG MUA HÀNG"
+
+watch:
+  poll_seconds: 3
+  # Chỉ báo tin CHƯA ĐỌC (nhóm có số đỏ). Tin đã đọc / tin cũ bỏ qua.
+  # preview = đọc dòng tin cuối ở danh sách hội thoại -> KHÔNG bấm vào nhóm, tin VẪN CHƯA ĐỌC
+  # open    = bấm vào nhóm để đọc đủ các tin chưa đọc -> Zalo SẼ ĐÁNH DẤU ĐÃ ĐỌC
+  mode: preview
+  open_wait_ms: 1200
+  verify_title: true          # chế độ open: kiểm tra tiêu đề hội thoại đúng tên nhóm trước khi đọc
+  max_pane_messages: 30
+  max_messages_in_ui: 500
+
+# ---------------------------------------------------------------------------
+# Selector giao diện Zalo Web. Mỗi mục là danh sách ứng viên, tool dùng cái đầu tiên khớp.
+# Zalo đổi giao diện thì chỉ cần sửa ở đây. Dùng nút "Chẩn đoán" để xem cái nào đang khớp.
+# ---------------------------------------------------------------------------
+selectors:
+  login_marker:
+    - "#contact-search-input"
+    - "#conversationList"
+    - "[data-id='div_TabMsg']"
+  conv_list_item:
+    - "div.msg-item"
+    - "[data-id='div_TabMsg_ThrdChItem']"
+    - "div[id^='conv-item']"
+    - ".conv-item"
+  conv_name:
+    - ".conv-item-title__name"
+    - "[data-id='div_TabMsg_ThrdChItem_Name']"
+    - ".truncate"
+  conv_preview:
+    - ".conv-message"
+    - ".conv-item-body__message"
+    - ".z-conv-message__preview-message"
+  conv_time:
+    - ".preview-time"
+    - "[data-id='div_TabMsg_ThrdChItem_Time']"
+    - ".conv-item-title__more"
+  # Khung chứa badge chưa đọc (số nằm trong tên class icon fa-N_24_Line, nên không có chữ để đọc)
+  unread_scope: ".conv-action__unread-v2"
+  # Dòng tin ở trạng thái chưa đọc (dự phòng khi không thấy badge)
+  unread_flag: ".z-conv-message.--unread"
+  # Tên người gửi ở dòng xem trước (chỉ nhóm mới có: "Ánh Đào: nội dung")
+  conv_sender:
+    - ".z-conv-message__preview-sender-name"
+  # Ảnh đại diện ghép nhiều người = nhóm (nhóm có ảnh riêng thì nhận diện bằng tên người gửi ở trên)
+  conv_group_flag: ".zavatar-multi"
+  active_title:
+    - ".header-title"
+    - "[data-id='div_ChatHeader_Name']"
+    - ".chat-box-header .title"
+  msg_container:
+    - "#messageViewScroll"
+    - ".chat-box-content"
+    - "#chatViewContainer"
+  msg_item:
+    - "[id^='bb_msg_id_']"
+    - "[data-id='div_ReceivedMsg_Text'], [data-id='div_SentMsg_Text']"
+    - ".chat-item"
+    - ".message-frame"
+  msg_text:
+    - "[data-component='text-container']"
+    - ".text"
+    - ".chat-message .content"
+  msg_sender:
+    - ".message-sender-name-content"
+    - ".chat-item__sender"
+    - ".card-sender-name"
+  msg_time:
+    - ".card-send-time__sendTime"
+    - "[class*='send-time']"
+    - ".chat-message__time"
+  msg_mine:
+    - "[data-id^='div_SentMsg']"
+  # --- thả reaction (tìm bên trong từng tin nhắn) ---
+  msg_bubble: "[id^='message-frame_']"      # bong bóng tin: nơi rê chuột để nút reaction hiện ra
+  react_container: ".message-reaction-container"
+  react_btn: "[data-id$='_React']"
+  react_trigger: ".react-icon"
+  react_item: ".reaction-emoji-icon"
