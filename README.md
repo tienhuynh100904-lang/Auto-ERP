@@ -1,6 +1,6 @@
 # Auto-ERP – Đọc tin Zalo (giai đoạn 1)
 
-Tool đọc **tin nhắn chưa đọc** trên Zalo Web của các nhóm có tên trong `config.yaml` (mục `groups`) và hiển thị lên giao diện web cục bộ. Tin cũ / đã đọc bị bỏ qua.
+Tool đọc **tin nhắn chưa đọc** trên Zalo Web của các nhóm có tên trong `config.yaml` (mục `groups`) và hiển thị lên giao diện web cục bộ. Tin cũ / đã đọc bị bỏ qua. Mỗi lần bấm **Bật đọc tin**, tool ghi một **mốc**: tin chưa đọc tồn từ trước mốc bị bỏ qua, chỉ báo tin đến sau mốc (tránh mở nhầm chứng từ từ tin cũ).
 
 ## Chạy
 

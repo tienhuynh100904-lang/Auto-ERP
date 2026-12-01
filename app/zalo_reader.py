@@ -123,6 +123,7 @@ class ZaloReader:
         for k in [k for k in self._sig if k not in keep]:   # nhóm bị xóa -> bỏ trạng thái theo dõi
             self._sig.pop(k, None)
             self._seen.pop(k, None)
+            self._known.discard(k)       # thêm lại sau này sẽ ghi mốc lại, không phát tin tồn
         if self._active_key not in keep:
             self._active_key = None
         self._groups_sig = None                              # ép vẽ lại bảng trạng thái nhóm
@@ -139,6 +140,35 @@ class ZaloReader:
         self._groups_sig = None
         self._visible_sig = None
         self._active_key: str | None = None  # nhóm tool đang mở (chế độ open)
+        # Mốc "Bật đọc tin": lượt quét đầu tiên chỉ ghi mốc, KHÔNG phát tin tồn từ trước.
+        self._known: set[str] = set()                 # nhóm đã ghi mốc
+        self._started_at: dt.datetime | None = None   # giờ ghi mốc (làm tròn xuống phút)
+
+    def _msg_before_start(self, t: str) -> bool:
+        """True nếu giờ hiển thị của tin chắc chắn SỚM HƠN mốc bật đọc (không đọc được giờ -> False)."""
+        if not self._started_at:
+            return False
+        t = (t or "").strip()
+        mt = re.search(r"\b(\d{1,2}):(\d{2})\b", t)
+        if not mt:
+            return False
+        hh, mm = int(mt.group(1)), int(mt.group(2))
+        now = dt.datetime.now()
+        md = re.search(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", t)
+        try:
+            if md:
+                y = int(md.group(3)) if md.group(3) else now.year
+                y += 2000 if y < 100 else 0
+                ts = dt.datetime(y, int(md.group(2)), int(md.group(1)), hh, mm)
+                if not md.group(3) and ts > now + dt.timedelta(minutes=5):
+                    ts = ts.replace(year=ts.year - 1)       # "dd/mm" lớn hơn hôm nay -> năm ngoái
+            else:
+                ts = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if ts > now + dt.timedelta(minutes=5):      # HH:MM ở tương lai -> của hôm qua
+                    ts -= dt.timedelta(days=1)
+        except ValueError:
+            return False
+        return ts < self._started_at
 
     def _status(self):
         self.emit({
@@ -282,7 +312,8 @@ class ZaloReader:
         what = "KHÔNG đánh dấu đã đọc" if self.mode == "preview" else "SẼ đánh dấu đã đọc"
         if self.login != "yes":
             self._log("Đã bật đọc tin – sẽ bắt đầu ngay khi bạn đăng nhập xong Zalo.")
-        self._log(f"Theo dõi {len(self.groups)} nhóm, chỉ tin chưa đọc. Chế độ {self.mode}: {what}.")
+        self._log(f"Theo dõi {len(self.groups)} nhóm. Chỉ báo tin ĐẾN SAU lúc bật đọc, tin tồn từ trước bị bỏ qua. "
+                  f"Chế độ {self.mode}: {what}.")
 
     async def stop_watch(self):
         self.watching = False
@@ -292,7 +323,7 @@ class ZaloReader:
     async def update_settings(self, mode: str | None):
         if mode in ("preview", "open"):
             self.mode = mode
-        self._reset_tracking()
+        self._active_key = None    # giữ nguyên mốc bật đọc: đổi chế độ không làm phát lại tin cũ
         self._status()
         what = "KHÔNG đánh dấu đã đọc" if self.mode == "preview" else "SẼ đánh dấu đã đọc"
         self._log(f"Chế độ đọc: {self.mode} ({what}).", "info" if self.mode == "preview" else "warn")
@@ -363,6 +394,10 @@ class ZaloReader:
             self._groups_sig = gsig
             self.emit({"type": "groups", "items": panel, "total_visible": len(data.get("conversations", []))})
 
+        first = self._started_at is None
+        if first:
+            self._started_at = dt.datetime.now().replace(second=0, microsecond=0)
+        skipped: list[str] = []
         for g in self.groups:
             c = found.get(g["key"])
             if not c:
@@ -370,6 +405,15 @@ class ZaloReader:
             key = g["key"]
             n = unread_count(c["unread"])
             sig = (c["preview"], c["time"], n)
+
+            # Lần đầu thấy nhóm kể từ lúc bật đọc: CHỈ ghi mốc, không phát tin (đó là tin tồn từ trước)
+            if key not in self._known:
+                self._known.add(key)
+                self._sig[key] = sig
+                if n:
+                    skipped.append(f"{g['name']} ({n})")
+                continue
+
             old = self._sig.get(key)
             self._sig[key] = sig
             if old == sig:
@@ -377,54 +421,68 @@ class ZaloReader:
 
             # Chế độ open: nhóm tool đang mở sẵn thì Zalo không hiện số chưa đọc -> đọc thẳng khung chat
             if self.mode == "open" and key == self._active_key and n == 0 and old is not None:
-                await self._read_pane(g)
+                if await self._read_pane(g) is False:
+                    self._sig[key] = old     # đọc lỗi -> lượt sau thử lại
                 continue
             if n == 0:
                 continue  # không có tin chưa đọc -> bỏ qua (tin cũ / đã đọc)
 
+            old_n = old[2] if old else 0
+            new_count = n - old_n if n > old_n else 1   # chỉ phần tin TĂNG THÊM so với mốc
             if self.mode == "open":
-                await self._open_and_read(data["convSelector"], g, c, n)
+                if await self._open_and_read(data["convSelector"], g, c, new_count) is False:
+                    self._sig[key] = old     # đọc lỗi -> lượt sau thử lại
             else:
-                old_n = old[2] if old else 0
-                new_count = n - old_n if n > old_n else 1
                 _kind, sender, text = describe(c)
                 self._message(g, sender=sender, text=text, time=c["time"], source="preview",
                               unread=n, missed=max(0, new_count - 1))
 
-    async def _open_and_read(self, conv_selector: str, g: dict, c: dict, n: int):
+        if first or skipped:
+            self._log(f"Đã ghi mốc lúc {self._started_at:%H:%M %d/%m/%Y}. "
+                      + (f"Bỏ qua tin tồn từ trước ở: {', '.join(skipped)}. " if skipped else "")
+                      + "Từ giờ chỉ báo tin đến sau mốc này.")
+
+    async def _open_and_read(self, conv_selector: str, g: dict, c: dict, n: int) -> bool:
         await self._page.locator(conv_selector).nth(c["index"]).click()
         await self._page.wait_for_timeout(int(self.cfg["watch"].get("open_wait_ms", 1200)))
         self._active_key = g["key"]
-        await self._read_pane(g, last_n=n)
+        return await self._read_pane(g, last_n=n)
 
-    async def _read_pane(self, g: dict, last_n: int | None = None):
+    async def _read_pane(self, g: dict, last_n: int | None = None) -> bool:
+        """Đọc khung chat. False = đọc hỏng (sai hội thoại) -> nơi gọi trả chữ ký về để lượt sau thử lại."""
         d = await self._page.evaluate(EXTRACT_JS, {"cfg": self._js_cfg(), "what": "messages"})
         title = d.get("activeTitle", "")
         if self.cfg["watch"].get("verify_title", True) and title and name_key(title) != g["key"]:
             self._log(f"Bỏ qua: hội thoại đang mở “{title}” không phải “{g['name']}”.", "warn")
             self._active_key = None
-            self._sig.pop(g["key"], None)  # thử lại ở lượt sau
-            return
+            return False
         msgs = d.get("messages") or []
         if not msgs:
             self._log(f"Không đọc được tin trong “{g['name']}” – kiểm tra selector msg_item (nút Chẩn đoán).", "warn")
-            return
+            return True
 
         seen = self._seen.setdefault(g["key"], {})
         others = [m for m in msgs if not m.get("mine")]
         candidates = others[-last_n:] if last_n else others
         new = []
+        old_cnt = 0
         for m in msgs:
             mk = m["id"] or f"{m['sender']}|{m['text']}|{m['time']}"
             is_new = mk not in seen and m in candidates
             seen[mk] = None
+            if is_new and self._msg_before_start(m["time"]):   # giờ tin sớm hơn mốc bật đọc -> tin cũ
+                old_cnt += 1
+                continue
             if is_new:
                 new.append(m)
         while len(seen) > 2000:
             seen.pop(next(iter(seen)))
+        if old_cnt:
+            self._log(f"“{g['name']}”: bỏ {old_cnt} tin có giờ sớm hơn lúc bật đọc.")
         for m in new:
             self._message(g, sender=m["sender"], text=m["text"], time=m["time"], source="open",
                           unread=last_n or 0, msg_id=m["id"])
+        return True
 
     # ------------------------------------------------------------------ thả reaction
     def _set_react(self, ev_id: str, state: str, error: str = "", how: str = ""):
